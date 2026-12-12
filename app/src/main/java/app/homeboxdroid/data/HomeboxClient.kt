@@ -58,7 +58,9 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
     private fun send(method: String, path: String, body: RequestBody?) =
         Request.Builder().url(urlFor(path)).method(method, body).build()
 
-    private fun jsonBody(o: JsonObject): RequestBody = o.toString().toRequestBody(jsonType)
+    // Send bytes, not a String: String.toRequestBody() appends "; charset=utf-8" to the media type, and
+    // Homebox's login matches the Content-Type header exactly ("application/json").
+    private fun jsonBody(o: JsonObject): RequestBody = o.toString().toByteArray(Charsets.UTF_8).toRequestBody(jsonType)
 
     private fun parse(text: String): JsonElement = AppJson.parseToJsonElement(text)
 
