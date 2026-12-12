@@ -161,6 +161,26 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
         return o.arr("items").orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseItem) }
     }
 
+    /** Homebox's built-in barcode lookup (needs no key on the phone; the server does the search). */
+    suspend fun productSearch(code: String): List<ProductInfo> {
+        val arr = parse(execute(get("/v1/products/search-from-barcode", mapOf("data" to code)))) as? JsonArray
+            ?: return emptyList()
+        return arr.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val item = o["item"] as? JsonObject ?: return@mapNotNull null
+            val name = item.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            ProductInfo(
+                name = name,
+                description = item.str("description").orEmpty(),
+                manufacturer = o.str("manufacturer").orEmpty(),
+                modelNumber = o.str("modelNumber").orEmpty(),
+                notes = o.str("notes").orEmpty(),
+                imageUrl = o.str("imageURL")?.takeIf { it.isNotBlank() },
+                source = o.str("search_engine_name")?.takeIf { it.isNotBlank() } ?: "your Homebox server",
+            )
+        }
+    }
+
     // ------------------------------------------------------------------ writes
 
     private fun JsonObjectBuilder.locationAndLabels(d: ItemDraft) {

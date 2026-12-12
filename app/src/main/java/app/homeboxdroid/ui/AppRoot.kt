@@ -99,20 +99,22 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     vm = vm,
                     onBack = { nav.popBackStack() },
                     onScanSerial = { nav.navigate("scan/serial") },
+                    onScanProduct = { nav.navigate("scan/product") },
                 )
             }
             composable("scan/{mode}", arguments = listOf(navArgument("mode") { type = NavType.StringType })) { entry ->
                 val mode = entry.arguments?.getString("mode").orEmpty()
                 ScannerScreen(
                     vm = vm,
-                    serialMode = mode == "serial",
+                    mode = mode,
                     onBack = { nav.popBackStack() },
                     onOpenItem = { id ->
                         nav.popBackStack()
                         nav.navigate("item/$id")
                     },
                     onCreateWithCode = { code ->
-                        vm.startEdit(null, serial = code)
+                        vm.startEdit(null)
+                        vm.autofillFromBarcode(code)
                         nav.popBackStack()
                         nav.navigate("edit")
                     },

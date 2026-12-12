@@ -76,6 +76,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- edit
     val edit = MutableStateFlow(EditState())
 
+    // ---- barcode autofill
+    val lookingUp = MutableStateFlow(false)
+
+    /** Looks the barcode up online and fills the empty fields of the item being created. */
+    fun autofillFromBarcode(code: String) {
+        viewModelScope.launch {
+            lookingUp.value = true
+            try {
+                val info = app.productLookup.lookup(code)
+                val barcodeNote = "Barcode: ${code.trim()}"
+                edit.update { s ->
+                    val d = s.draft
+                    val baseNotes = d.notes.ifBlank { info?.notes.orEmpty() }
+                    val notes = if (baseNotes.contains(barcodeNote)) baseNotes
+                    else if (baseNotes.isBlank()) barcodeNote else "$baseNotes\n$barcodeNote"
+                    s.copy(
+                        draft = d.copy(
+                            name = d.name.ifBlank { info?.name.orEmpty() },
+                            description = d.description.ifBlank { info?.description.orEmpty() },
+                            manufacturer = d.manufacturer.ifBlank { info?.manufacturer.orEmpty() },
+                            modelNumber = d.modelNumber.ifBlank { info?.modelNumber.orEmpty() },
+                            notes = notes,
+                        )
+                    )
+                }
+                if (info == null) {
+                    messages.tryEmit("No product info found online for $code — barcode saved in notes")
+                } else {
+                    messages.tryEmit("Filled in from ${info.source}")
+                    info.imageUrl?.let { url ->
+                        app.productLookup.downloadImage(app.cacheDir, url)?.let { f ->
+                            addPhotos(listOf(Uri.fromFile(f)))
+                        }
+                    }
+                }
+            } finally {
+                lookingUp.value = false
+            }
+        }
+    }
+
     // ---- self update
     val update = MutableStateFlow<UpdateState>(UpdateState.Idle)
 

@@ -2,6 +2,7 @@ package app.homeboxdroid
 
 import android.app.Application
 import app.homeboxdroid.data.HomeboxClient
+import app.homeboxdroid.data.ProductLookup
 import app.homeboxdroid.data.Repository
 import app.homeboxdroid.data.SessionStore
 import app.homeboxdroid.data.Updater
@@ -23,6 +24,8 @@ class HomeboxApp : Application(), ImageLoaderFactory {
     lateinit var repository: Repository
         private set
     lateinit var updater: Updater
+        private set
+    lateinit var productLookup: ProductLookup
         private set
 
     override fun onCreate() {
@@ -50,6 +53,7 @@ class HomeboxApp : Application(), ImageLoaderFactory {
         client = HomeboxClient(session, http)
         repository = Repository(this, session, client, AppDatabase.get(this))
         updater = Updater(this, http)
+        productLookup = ProductLookup(client, http)
     }
 
     /** Coil loads item photos through the same authenticated client. */

@@ -27,7 +27,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -66,11 +68,12 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Unit) {
+fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Unit, onScanProduct: () -> Unit) {
     val state by vm.edit.collectAsState()
     val locations by vm.locations.collectAsState()
     val labels by vm.labels.collectAsState()
     val session by vm.session.collectAsState()
+    val lookingUp by vm.lookingUp.collectAsState()
     val ctx = LocalContext.current
     val d = state.draft
 
@@ -120,6 +123,16 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
             Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (state.itemId == null) {
+                Button(onClick = onScanProduct, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(18.dp))
+                    Text("  Scan barcode to autofill")
+                }
+                if (lookingUp) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Looking up product…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             OutlinedTextField(
                 value = d.name, onValueChange = { v -> vm.updateDraft { it.copy(name = v) } },
                 label = { Text("Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth(),

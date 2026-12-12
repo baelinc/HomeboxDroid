@@ -64,6 +64,17 @@ data class ItemDraft(
     val notes: String = "",
 )
 
+/** Product details found for a scanned UPC/EAN, used to pre-fill a new item. */
+data class ProductInfo(
+    val name: String,
+    val description: String = "",
+    val manufacturer: String = "",
+    val modelNumber: String = "",
+    val notes: String = "",
+    val imageUrl: String? = null,
+    val source: String = "",
+)
+
 sealed interface ScanResult {
     data class Found(val item: Item) : ScanResult
     data class Many(val items: List<Item>) : ScanResult

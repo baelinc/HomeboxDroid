@@ -48,14 +48,15 @@ import kotlinx.coroutines.launch
 
 /**
  * Camera barcode / QR scanner.
- *  - serialMode = true: the first code read is written into the item form's serial number field.
- *  - serialMode = false: the code is looked up (Homebox QR labels, asset ids, serial/model numbers).
+ *  - mode "serial": the first code read is written into the item form's serial number field.
+ *  - mode "product": the code is looked up online and the new-item form is pre-filled.
+ *  - mode "find": the code is looked up (Homebox QR labels, asset ids, serial/model numbers).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScannerScreen(
     vm: AppViewModel,
-    serialMode: Boolean,
+    mode: String,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onCreateWithCode: (String) -> Unit,
@@ -74,7 +75,15 @@ fun ScannerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (serialMode) "Scan serial number" else "Scan code") },
+                title = {
+                    Text(
+                        when (mode) {
+                            "serial" -> "Scan serial number"
+                            "product" -> "Scan product barcode"
+                            else -> "Scan code"
+                        }
+                    )
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
         },
@@ -83,8 +92,11 @@ fun ScannerScreen(
             if (granted) {
                 CameraPreview(enabled = scanning) { code ->
                     scanning = false
-                    if (serialMode) {
+                    if (mode == "serial") {
                         vm.updateDraft { it.copy(serialNumber = code) }
+                        onBack()
+                    } else if (mode == "product") {
+                        vm.autofillFromBarcode(code)
                         onBack()
                     } else {
                         scope.launch {
@@ -120,7 +132,7 @@ fun ScannerScreen(
         is ScanResult.None -> AlertDialog(
             onDismissRequest = { result = null; scanning = true },
             title = { Text("No matching item") },
-            text = { Text("Nothing in your inventory matches “${r.code}”.") },
+            text = { Text("Nothing in your inventory matches “${r.code}”. Create a new item and fill it in from the barcode?") },
             confirmButton = { TextButton(onClick = { onCreateWithCode(r.code) }) { Text("Create item") } },
             dismissButton = { TextButton(onClick = { result = null; scanning = true }) { Text("Scan again") } },
         )
