@@ -23,8 +23,10 @@ object ImageUtil {
         val resolver = ctx.contentResolver
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: throw IOException("Cannot open image")
+        // decodeStream returns null in bounds-only mode, so check the stream itself, not the result.
+        val stream = resolver.openInputStream(uri) ?: throw IOException("Cannot open the selected photo")
+        stream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("The selected file is not a readable image")
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide * 2) sample *= 2
 

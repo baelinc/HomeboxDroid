@@ -71,7 +71,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun friendly(e: Throwable): String = when (e) {
         is UnauthorizedException -> "Not authorized"
         is ApiException -> "Server said ${e.code}: ${e.message}"
-        is IOException -> "Can't reach the server — are you on the home network? (${e.message ?: "network error"})"
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException,
+        is javax.net.ssl.SSLException ->
+            "Can't reach the server — are you on the home network? (${e.message ?: "network error"})"
+        is IOException -> e.message ?: "I/O error"
         else -> e.message ?: e.javaClass.simpleName
     }
 
