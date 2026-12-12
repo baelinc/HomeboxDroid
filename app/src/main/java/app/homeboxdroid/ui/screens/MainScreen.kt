@@ -258,7 +258,7 @@ private fun ItemsTab(
                 ) {
                     items(items.size, key = { items[it].id }) { i ->
                         val item = items[i]
-                        ItemGridCard(item, imageUrl(session, item)) { if (!item.pending) onOpenItem(item.id) }
+                        ItemGridCard(item, imageUrl(session, item), onClick = { if (!item.pending) onOpenItem(item.id) })
                     }
                 }
                 else -> LazyColumn(
