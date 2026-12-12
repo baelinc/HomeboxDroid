@@ -96,7 +96,6 @@ class Repository(
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
         val flavor = client.detectFlavor()
         if (flavor != session.current.flavor) session.update(session.current.copy(flavor = flavor))
-        runCatching { client.refreshToken() }
 
         val remote = client.fetchAllItems()
         val locations = client.fetchLocations()

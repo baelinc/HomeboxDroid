@@ -92,13 +92,6 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
         execute(get("/v1/users/self"))
     }
 
-    /** Extends the token lifetime; failures are not important. */
-    suspend fun refreshToken() {
-        val text = execute(get("/v1/users/refresh"))
-        val token = parse(text).jsonObject.str("token") ?: return
-        session.update(session.current.copy(token = asBearer(token)))
-    }
-
     suspend fun detectFlavor(): ApiFlavor {
         val text = try {
             execute(get("/v1/entities", mapOf("pageSize" to "1")))
