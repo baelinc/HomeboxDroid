@@ -1,5 +1,7 @@
 package app.homeboxdroid.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -13,11 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,20 +33,22 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,14 +63,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.homeboxdroid.ui.AppViewModel
+import app.homeboxdroid.ui.SectionCard
 import coil.compose.AsyncImage
 import java.io.File
 import java.util.UUID
+
+private val FieldShape = RoundedCornerShape(16.dp)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -106,158 +113,183 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(if (state.itemId == null) "New item" else "Edit item") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    TextButton(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.navigationBarsPadding().padding(16.dp)) {
+                    Button(
                         onClick = { vm.save(onDone = onBack) },
                         enabled = !state.saving && d.name.isNotBlank() && d.locationId != null,
-                    ) { Text("Save") }
-                },
-            )
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (state.itemId == null) "Add to inventory" else "Save changes") }
+                }
+            }
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (state.itemId == null) {
-                Button(onClick = onScanProduct, modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(onClick = onScanProduct, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(18.dp))
                     Text("  Scan barcode to autofill")
                 }
                 if (lookingUp) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Looking up product…", style = MaterialTheme.typography.bodySmall)
+                    Text("Looking up product…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            OutlinedTextField(
-                value = d.name, onValueChange = { v -> vm.updateDraft { it.copy(name = v) } },
-                label = { Text("Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = d.description, onValueChange = { v -> vm.updateDraft { it.copy(description = v) } },
-                label = { Text("Description") }, minLines = 2, modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = qtyText,
-                onValueChange = { v ->
-                    qtyText = v.filter { it.isDigit() }.take(6)
-                    qtyText.toIntOrNull()?.let { n -> vm.updateDraft { it.copy(quantity = n) } }
-                },
-                label = { Text("Quantity") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
 
-            ExposedDropdownMenuBox(expanded = locMenu, onExpandedChange = { locMenu = it }) {
+            SectionCard("Basics") {
                 OutlinedTextField(
-                    value = locations.firstOrNull { it.id == d.locationId }?.name.orEmpty(),
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Location *") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = locMenu) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    value = d.name, onValueChange = { v -> vm.updateDraft { it.copy(name = v) } },
+                    label = { Text("Name *") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
                 )
-                ExposedDropdownMenu(expanded = locMenu, onDismissRequest = { locMenu = false }) {
-                    locations.forEach { l ->
-                        DropdownMenuItem(
-                            text = { Text(l.name) },
-                            onClick = {
-                                vm.updateDraft { it.copy(locationId = l.id) }
-                                locMenu = false
-                            },
+                OutlinedTextField(
+                    value = d.description, onValueChange = { v -> vm.updateDraft { it.copy(description = v) } },
+                    label = { Text("Description") }, minLines = 2, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = qtyText,
+                        onValueChange = { v ->
+                            qtyText = v.filter { it.isDigit() }.take(6)
+                            qtyText.toIntOrNull()?.let { n -> vm.updateDraft { it.copy(quantity = n) } }
+                        },
+                        label = { Text("Qty") }, singleLine = true, shape = FieldShape,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExposedDropdownMenuBox(expanded = locMenu, onExpandedChange = { locMenu = it }, modifier = Modifier.weight(2.2f)) {
+                        OutlinedTextField(
+                            value = locations.firstOrNull { it.id == d.locationId }?.name.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Location *") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = locMenu) },
+                            shape = FieldShape,
+                            modifier = Modifier.menuAnchor().fillMaxWidth(),
                         )
+                        ExposedDropdownMenu(expanded = locMenu, onDismissRequest = { locMenu = false }) {
+                            locations.forEach { l ->
+                                DropdownMenuItem(
+                                    text = { Text(l.name) },
+                                    onClick = {
+                                        vm.updateDraft { it.copy(locationId = l.id) }
+                                        locMenu = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             if (labels.isNotEmpty()) {
-                Text("Labels", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    labels.forEach { l ->
-                        val on = l.id in d.labelIds
-                        FilterChip(
-                            selected = on,
-                            onClick = {
-                                vm.updateDraft { it.copy(labelIds = if (on) it.labelIds - l.id else it.labelIds + l.id) }
-                            },
-                            label = { Text(l.name) },
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = d.serialNumber, onValueChange = { v -> vm.updateDraft { it.copy(serialNumber = v) } },
-                label = { Text("Serial number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                trailingIcon = { IconButton(onClick = onScanSerial) { Icon(Icons.Filled.QrCodeScanner, "Scan serial number") } },
-            )
-            OutlinedTextField(
-                value = d.manufacturer, onValueChange = { v -> vm.updateDraft { it.copy(manufacturer = v) } },
-                label = { Text("Manufacturer") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = d.modelNumber, onValueChange = { v -> vm.updateDraft { it.copy(modelNumber = v) } },
-                label = { Text("Model number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = d.notes, onValueChange = { v -> vm.updateDraft { it.copy(notes = v) } },
-                label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
-            )
-
-            Text("Photos", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.existingPhotos, key = { it.id }) { p ->
-                    val itemId = state.itemId
-                    if (itemId != null) {
-                        AsyncImage(
-                            model = session.attachmentUrl(itemId, p.id),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(88.dp).clip(RoundedCornerShape(8.dp)),
-                        )
-                    }
-                }
-                items(state.photos, key = { it.toString() }) { uri ->
-                    Box(Modifier.size(88.dp)) {
-                        AsyncImage(
-                            model = uri,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
-                        )
-                        IconButton(onClick = { vm.removePhoto(uri) }, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)) {
-                            Icon(Icons.Filled.Close, "Remove photo", tint = MaterialTheme.colorScheme.error)
+                SectionCard("Labels") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        labels.forEach { l ->
+                            val on = l.id in d.labelIds
+                            FilterChip(
+                                selected = on,
+                                onClick = {
+                                    vm.updateDraft { it.copy(labelIds = if (on) it.labelIds - l.id else it.labelIds + l.id) }
+                                },
+                                label = { Text(l.name) },
+                            )
                         }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        launchCapture()
-                    } else {
-                        cameraPermission.launch(Manifest.permission.CAMERA)
+
+            SectionCard("Details") {
+                OutlinedTextField(
+                    value = d.serialNumber, onValueChange = { v -> vm.updateDraft { it.copy(serialNumber = v) } },
+                    label = { Text("Serial number") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { IconButton(onClick = onScanSerial) { Icon(Icons.Filled.QrCodeScanner, "Scan serial number") } },
+                )
+                OutlinedTextField(
+                    value = d.manufacturer, onValueChange = { v -> vm.updateDraft { it.copy(manufacturer = v) } },
+                    label = { Text("Manufacturer") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = d.modelNumber, onValueChange = { v -> vm.updateDraft { it.copy(modelNumber = v) } },
+                    label = { Text("Model number") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = d.notes, onValueChange = { v -> vm.updateDraft { it.copy(notes = v) } },
+                    label = { Text("Notes") }, minLines = 3, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            SectionCard("Photos") {
+                if (state.existingPhotos.isNotEmpty() || state.photos.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(state.existingPhotos, key = { it.id }) { p ->
+                            val itemId = state.itemId
+                            if (itemId != null) {
+                                AsyncImage(
+                                    model = session.attachmentUrl(itemId, p.id),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)),
+                                )
+                            }
+                        }
+                        items(state.photos, key = { it.toString() }) { uri ->
+                            Box(Modifier.size(96.dp)) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                                )
+                                Surface(
+                                    onClick = { vm.removePhoto(uri) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.Close, "Remove photo", Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
-                }) {
-                    Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
-                    Text("  Camera")
                 }
-                OutlinedButton(onClick = {
-                    pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
-                    Text("  Gallery")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = {
+                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            launchCapture()
+                        } else {
+                            cameraPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    }, Modifier.weight(1f)) {
+                        Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
+                        Text("  Camera")
+                    }
+                    OutlinedButton(onClick = {
+                        pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, Modifier.weight(1f)) {
+                        Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
+                        Text("  Gallery")
+                    }
                 }
             }
             Text(
                 "Changes are saved on this phone first and uploaded as soon as the server is reachable.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }
     }
