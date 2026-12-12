@@ -1,0 +1,235 @@
+package app.homeboxdroid.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.homeboxdroid.HomeboxApp
+import app.homeboxdroid.data.ApiException
+import app.homeboxdroid.data.Attachment
+import app.homeboxdroid.data.Item
+import app.homeboxdroid.data.ItemDraft
+import app.homeboxdroid.data.NamedCount
+import app.homeboxdroid.data.ScanResult
+import app.homeboxdroid.data.SyncWorker
+import app.homeboxdroid.data.UnauthorizedException
+import app.homeboxdroid.data.normalizeUrl
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class EditState(
+    val itemId: String? = null,
+    val draft: ItemDraft = ItemDraft(),
+    val photos: List<Uri> = emptyList(),
+    val existingPhotos: List<Attachment> = emptyList(),
+    val saving: Boolean = false,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as HomeboxApp
+    private val repo = app.repository
+
+    val session = app.session.state
+
+    // ---- list state
+    val query = MutableStateFlow("")
+    val filterLocation = MutableStateFlow<String?>(null)
+    val filterLabel = MutableStateFlow<String?>(null)
+
+    val items: StateFlow<List<Item>> = combine(query, filterLocation, filterLabel) { q, l, lb -> Triple(q.trim(), l, lb) }
+        .flatMapLatest { (q, l, lb) -> repo.observeItems(q, l, lb) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val locations: StateFlow<List<NamedCount>> = repo.observeLocations()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val labels: StateFlow<List<NamedCount>> = repo.observeLabels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val pending = repo.observePending()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val refreshing = MutableStateFlow(false)
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    // ---- login
+    val loginBusy = MutableStateFlow(false)
+    val loginError = MutableStateFlow<String?>(null)
+
+    // ---- edit
+    val edit = MutableStateFlow(EditState())
+
+    private fun friendly(e: Throwable): String = when (e) {
+        is UnauthorizedException -> "Not authorized"
+        is ApiException -> "Server said ${e.code}: ${e.message}"
+        is IOException -> "Can't reach the server — are you on the home network? (${e.message ?: "network error"})"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    private suspend fun <T> guarded(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: UnauthorizedException) {
+        app.session.update(app.session.current.copy(token = ""))
+        messages.tryEmit("Session expired — please sign in again")
+        null
+    } catch (e: Exception) {
+        messages.tryEmit(friendly(e))
+        null
+    }
+
+    // ------------------------------------------------------------------ auth
+
+    fun login(url: String, user: String, secret: String, useApiKey: Boolean) {
+        viewModelScope.launch {
+            loginBusy.value = true
+            loginError.value = null
+            try {
+                val base = normalizeUrl(url)
+                require(base.isNotEmpty()) { "Enter the server address" }
+                if (useApiKey) {
+                    app.session.update(app.client.apiKeySession(base, secret))
+                    try {
+                        app.client.verifySelf()
+                    } catch (e: Exception) {
+                        app.session.update(app.session.current.copy(token = ""))
+                        throw e
+                    }
+                } else {
+                    app.session.update(app.client.login(base, user.trim(), secret))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loginError.value = friendly(e)
+            } finally {
+                loginBusy.value = false
+            }
+        }
+    }
+
+    fun logout() {
+        app.session.update(app.session.current.copy(token = ""))
+    }
+
+    // ------------------------------------------------------------------ data
+
+    fun refresh() {
+        if (refreshing.value) return
+        viewModelScope.launch {
+            refreshing.value = true
+            SyncWorker.enqueue(getApplication<Application>())
+            guarded { repo.refreshAll() }
+            refreshing.value = false
+        }
+    }
+
+    fun syncNow() {
+        SyncWorker.enqueue(getApplication<Application>())
+        messages.tryEmit("Sync started")
+    }
+
+    fun observeItem(id: String) = repo.observeItem(id)
+
+    fun loadDetail(id: String) {
+        viewModelScope.launch { guarded { repo.loadDetail(id) } }
+    }
+
+    fun delete(id: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            guarded { repo.delete(id) }?.let {
+                messages.tryEmit("Item deleted")
+                onDone()
+            }
+        }
+    }
+
+    fun retryFailed() {
+        viewModelScope.launch { repo.retryFailed() }
+    }
+
+    fun discardPending(id: Long) {
+        viewModelScope.launch { repo.discardPending(id) }
+    }
+
+    fun showLocation(id: String) {
+        filterLocation.value = id
+        filterLabel.value = null
+        query.value = ""
+    }
+
+    fun showLabel(id: String) {
+        filterLabel.value = id
+        filterLocation.value = null
+        query.value = ""
+    }
+
+    // ------------------------------------------------------------------ scanning
+
+    suspend fun lookup(code: String): ScanResult? = guarded { repo.lookup(code) }
+
+    // ------------------------------------------------------------------ editing
+
+    fun startEdit(itemId: String?, serial: String? = null) {
+        viewModelScope.launch {
+            if (itemId == null) {
+                edit.value = EditState(draft = ItemDraft(serialNumber = serial.orEmpty(), locationId = filterLocation.value))
+            } else {
+                val item = repo.getCached(itemId)
+                edit.value = if (item == null) {
+                    EditState(itemId = itemId)
+                } else {
+                    EditState(
+                        itemId = itemId,
+                        draft = ItemDraft(
+                            remoteId = itemId,
+                            name = item.name,
+                            description = item.description,
+                            quantity = item.quantity,
+                            locationId = item.location?.id,
+                            labelIds = item.labels.map { it.id },
+                            serialNumber = item.serialNumber,
+                            manufacturer = item.manufacturer,
+                            modelNumber = item.modelNumber,
+                            notes = item.notes,
+                        ),
+                        existingPhotos = item.attachments.filter { it.type == "photo" },
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateDraft(f: (ItemDraft) -> ItemDraft) = edit.update { it.copy(draft = f(it.draft)) }
+
+    fun addPhotos(uris: List<Uri>) = edit.update { it.copy(photos = it.photos + uris) }
+
+    fun removePhoto(uri: Uri) = edit.update { it.copy(photos = it.photos - uri) }
+
+    fun save(onDone: () -> Unit) {
+        val s = edit.value
+        if (s.draft.name.isBlank() || s.draft.locationId == null) {
+            messages.tryEmit("A name and a location are required")
+            return
+        }
+        viewModelScope.launch {
+            edit.update { it.copy(saving = true) }
+            val ok = guarded { repo.enqueueSave(s.draft.copy(remoteId = s.itemId), s.photos) }
+            edit.update { it.copy(saving = false) }
+            if (ok != null) {
+                messages.tryEmit("Saved — syncing with server")
+                onDone()
+            }
+        }
+    }
+}
