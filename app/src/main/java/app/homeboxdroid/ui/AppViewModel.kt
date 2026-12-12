@@ -13,6 +13,7 @@ import app.homeboxdroid.data.NamedCount
 import app.homeboxdroid.data.ScanResult
 import app.homeboxdroid.data.SyncWorker
 import app.homeboxdroid.data.UnauthorizedException
+import app.homeboxdroid.data.UpdateInfo
 import app.homeboxdroid.data.normalizeUrl
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,13 @@ data class EditState(
     val existingPhotos: List<Attachment> = emptyList(),
     val saving: Boolean = false,
 )
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val percent: Int) : UpdateState
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -67,6 +75,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- edit
     val edit = MutableStateFlow(EditState())
+
+    // ---- self update
+    val update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+
+    /** manual = true reports "up to date" / errors; the automatic check on launch stays silent. */
+    fun checkUpdate(manual: Boolean) {
+        if (update.value !is UpdateState.Idle) return
+        viewModelScope.launch {
+            update.value = UpdateState.Checking
+            try {
+                val info = app.updater.check()
+                if (info != null) {
+                    update.value = UpdateState.Available(info)
+                    return@launch
+                }
+                if (manual) messages.tryEmit("You're on the latest version")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) messages.tryEmit("Update check failed: ${e.message}")
+            }
+            update.value = UpdateState.Idle
+        }
+    }
+
+    fun startUpdate(info: UpdateInfo) {
+        viewModelScope.launch {
+            update.value = UpdateState.Downloading(info, 0)
+            try {
+                val apk = app.updater.download(info) { pct -> update.value = UpdateState.Downloading(info, pct) }
+                if (!app.updater.install(apk)) {
+                    messages.tryEmit("Allow installs from Homebox in the settings screen, then tap Check for updates again")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.tryEmit("Update failed: ${e.message}")
+            }
+            update.value = UpdateState.Idle
+        }
+    }
+
+    fun dismissUpdate() {
+        update.value = UpdateState.Idle
+    }
 
     private fun friendly(e: Throwable): String = when (e) {
         is UnauthorizedException -> "Not authorized"

@@ -288,6 +288,8 @@ private fun SettingsTab(vm: AppViewModel, pad: androidx.compose.foundation.layou
         Text("Signed in as: ${session.username.ifBlank { "—" }}")
         Text("API flavor: ${if (session.flavor == app.homeboxdroid.data.ApiFlavor.ENTITIES) "entities (0.26+)" else "legacy items/locations"}")
         Text("Queued changes: ${pending.size}")
+        Text("App version: ${app.homeboxdroid.BuildConfig.VERSION_NAME}")
+        OutlinedButton(onClick = { vm.checkUpdate(manual = true) }, Modifier.fillMaxWidth()) { Text("Check for updates") }
         OutlinedButton(onClick = { vm.syncNow() }, Modifier.fillMaxWidth()) { Text("Sync queued changes now") }
         OutlinedButton(onClick = { vm.refresh() }, Modifier.fillMaxWidth()) { Text("Re-download inventory") }
         Button(onClick = { vm.logout() }, Modifier.fillMaxWidth()) { Text("Sign out") }

@@ -6,9 +6,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write   # needed to publish the GitHub release the app updates from
+
 jobs:
   assemble:
     runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -19,12 +27,34 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      # The same signing key must be used for every build, otherwise Android refuses to
+      # install a new APK over the old one. Without the secrets the APK is debug-signed.
+      - name: Prepare signing key
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No KEYSTORE_B64 secret set - APK is debug-signed and in-app updates will not install over an older build."
+          fi
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Build release APK
+        run: ./gradlew assembleRelease -PappVersionCode=${{ github.run_number }} --stacktrace
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk HomeboxDroid-${{ github.run_number }}.apk
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: HomeboxDroid-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: HomeboxDroid-apk
+          path: HomeboxDroid-${{ github.run_number }}.apk
           if-no-files-found: error
+
+      - name: Publish release (what the app's updater reads)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" "HomeboxDroid-${{ github.run_number }}.apk" \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Automated build of ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)"

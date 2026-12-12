@@ -4,6 +4,7 @@ import android.app.Application
 import app.homeboxdroid.data.HomeboxClient
 import app.homeboxdroid.data.Repository
 import app.homeboxdroid.data.SessionStore
+import app.homeboxdroid.data.Updater
 import app.homeboxdroid.data.db.AppDatabase
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -20,6 +21,8 @@ class HomeboxApp : Application(), ImageLoaderFactory {
     lateinit var client: HomeboxClient
         private set
     lateinit var repository: Repository
+        private set
+    lateinit var updater: Updater
         private set
 
     override fun onCreate() {
@@ -46,6 +49,7 @@ class HomeboxApp : Application(), ImageLoaderFactory {
             .build()
         client = HomeboxClient(session, http)
         repository = Repository(this, session, client, AppDatabase.get(this))
+        updater = Updater(this, http)
     }
 
     /** Coil loads item photos through the same authenticated client. */

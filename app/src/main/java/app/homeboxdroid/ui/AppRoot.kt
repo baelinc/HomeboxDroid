@@ -2,6 +2,12 @@ package app.homeboxdroid.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import app.homeboxdroid.BuildConfig
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -38,9 +44,28 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         if (session.loggedIn) {
             if (route == "login") nav.navigate("main") { popUpTo("login") { inclusive = true } }
             vm.refresh()
+            vm.checkUpdate(manual = false)
         } else if (route != null && route != "login") {
             nav.navigate("login") { popUpTo(0) }
         }
+    }
+
+    val upd by vm.update.collectAsState()
+    when (val u = upd) {
+        is UpdateState.Available -> AlertDialog(
+            onDismissRequest = vm::dismissUpdate,
+            title = { Text("Update available") },
+            text = { Text("Version ${u.info.name} is ready (you have ${BuildConfig.VERSION_NAME}).") },
+            confirmButton = { TextButton(onClick = { vm.startUpdate(u.info) }) { Text("Update") } },
+            dismissButton = { TextButton(onClick = vm::dismissUpdate) { Text("Later") } },
+        )
+        is UpdateState.Downloading -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Downloading update…") },
+            text = { LinearProgressIndicator(progress = { u.percent / 100f }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {},
+        )
+        else -> Unit
     }
 
     Box(Modifier.fillMaxSize()) {

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,7 +40,10 @@ fun LoginScreen(vm: AppViewModel) {
     val busy by vm.loginBusy.collectAsState()
     val error by vm.loginError.collectAsState()
 
-    var url by rememberSaveable { mutableStateOf(session.serverUrl.ifBlank { "http://192.168.1.10:3100" }) }
+    val saved = remember { Regex("""^(https?)://([^/:]+)(?::(\d+))?""").find(session.serverUrl) }
+    var host by rememberSaveable { mutableStateOf(saved?.groupValues?.get(2) ?: "") }
+    var port by rememberSaveable { mutableStateOf(saved?.groupValues?.get(3)?.ifBlank { null } ?: if (saved == null) "3100" else "") }
+    var https by rememberSaveable { mutableStateOf(saved?.groupValues?.get(1) == "https") }
     var user by rememberSaveable { mutableStateOf(session.username.takeIf { it != "API key" }.orEmpty()) }
     var secret by rememberSaveable { mutableStateOf("") }
     var useApiKey by rememberSaveable { mutableStateOf(false) }
@@ -61,15 +65,34 @@ fun LoginScreen(vm: AppViewModel) {
         )
         Spacer(Modifier.height(24.dp))
 
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Server address") },
-            supportingText = { Text("e.g. http://192.168.1.10:3100") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text("Server IP / hostname") },
+                supportingText = { Text("e.g. 192.168.1.10") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.weight(2f),
+            )
+            OutlinedTextField(
+                value = port,
+                onValueChange = { port = it.filter { c -> c.isDigit() }.take(5) },
+                label = { Text("Port") },
+                supportingText = { Text("e.g. 3100") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Use HTTPS", style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = https, onCheckedChange = { https = it })
+        }
         if (!useApiKey) {
             OutlinedTextField(
                 value = user,
@@ -103,11 +126,23 @@ fun LoginScreen(vm: AppViewModel) {
         }
 
         Button(
-            onClick = { vm.login(url, user, secret, useApiKey) },
-            enabled = !busy && url.isNotBlank() && secret.isNotBlank() && (useApiKey || user.isNotBlank()),
+            onClick = { vm.login(buildServerUrl(host, port, https), user, secret, useApiKey) },
+            enabled = !busy && host.isNotBlank() && secret.isNotBlank() && (useApiKey || user.isNotBlank()),
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Connect")
         }
     }
+}
+
+/** Joins the separate host and port fields; tolerates a pasted scheme, port or path in the host field. */
+private fun buildServerUrl(hostInput: String, port: String, https: Boolean): String {
+    var h = hostInput.trim().substringAfter("://").substringBefore("/")
+    var p = port.trim()
+    if (h.count { it == ':' } == 1) {
+        val (hh, pp) = h.split(":")
+        h = hh
+        if (p.isBlank()) p = pp
+    }
+    return (if (https) "https" else "http") + "://" + h + if (p.isNotBlank()) ":$p" else ""
 }

@@ -6,6 +6,9 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+val releaseKeyPath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { file(it).exists() }
+
 android {
     namespace = "app.homeboxdroid"
     compileSdk = 35
@@ -14,13 +17,26 @@ android {
         applicationId = "app.homeboxdroid"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = "1.0.$appVersionCode"
+    }
+
+    signingConfigs {
+        if (releaseKeyPath != null) {
+            create("release") {
+                storeFile = file(releaseKeyPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Without the CI signing key (local builds) fall back to the debug key so assembleRelease still works.
+            signingConfig = if (releaseKeyPath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -32,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
