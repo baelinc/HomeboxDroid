@@ -14,6 +14,9 @@ val AppJson = Json {
     encodeDefaults = true
 }
 
+/** Name of the Homebox custom field that records who a gift is for. */
+const val GIFT_FIELD = "Gift for"
+
 /** Homebox 0.2x exposes /v1/items + /v1/locations + /v1/labels; 0.26+ merged them into /v1/entities + /v1/tags. */
 enum class ApiFlavor { LEGACY, ENTITIES }
 
@@ -42,6 +45,7 @@ data class Item(
     val modelNumber: String = "",
     val notes: String = "",
     val attachments: List<Attachment> = emptyList(),
+    val giftFor: String = "",
     val hasDetail: Boolean = false,
     val pending: Boolean = false,
 )
@@ -62,6 +66,7 @@ data class ItemDraft(
     val manufacturer: String = "",
     val modelNumber: String = "",
     val notes: String = "",
+    val giftFor: String = "",
 )
 
 /** Product details found for a scanned UPC/EAN, used to pre-fill a new item. */
@@ -139,6 +144,8 @@ fun parseItem(o: JsonObject): Item {
         modelNumber = o.str("modelNumber") ?: "",
         notes = o.str("notes") ?: "",
         attachments = attachments,
+        giftFor = o.arr("fields").orEmpty().mapNotNull { it as? JsonObject }
+            .firstOrNull { it.str("name") == GIFT_FIELD }?.str("textValue").orEmpty(),
         hasDetail = hasDetail,
     )
 }

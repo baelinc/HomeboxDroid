@@ -13,6 +13,20 @@ import java.util.UUID
 import kotlin.math.max
 
 object ImageUtil {
+    /** Receipts keep more resolution than photos so the print stays readable; PDFs are copied as-is. */
+    fun importReceipt(ctx: Context, uri: Uri): File {
+        if (ctx.contentResolver.getType(uri) == "application/pdf") {
+            val dir = File(ctx.filesDir, "pending").apply { mkdirs() }
+            val out = File(dir, "receipt-${UUID.randomUUID()}.pdf")
+            val input = ctx.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the selected receipt")
+            input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            return out
+        }
+        val img = importPhoto(ctx, uri, maxSide = 3000)
+        val renamed = File(img.parentFile, img.name.replace("photo-", "receipt-"))
+        return if (img.renameTo(renamed)) renamed else img
+    }
+
     /**
      * Copies a picked/captured photo into app storage, applies its EXIF rotation and
      * downsizes it so uploads over Wi-Fi stay quick and under Homebox's upload limit.

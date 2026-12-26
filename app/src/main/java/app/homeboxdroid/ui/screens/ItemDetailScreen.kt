@@ -1,6 +1,7 @@
 package app.homeboxdroid.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -145,6 +147,13 @@ fun ItemDetailScreen(vm: AppViewModel, itemId: String, onBack: () -> Unit, onEdi
                             content = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
+                    if (it.giftFor.isNotBlank()) {
+                        Pill(
+                            "Gift for ${it.giftFor}",
+                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                            content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
                     it.labels.forEach { l -> Pill(l.name) }
                 }
             }
@@ -176,6 +185,22 @@ fun ItemDetailScreen(vm: AppViewModel, itemId: String, onBack: () -> Unit, onEdi
             if (it.notes.isNotBlank()) {
                 SectionCard("Notes", Modifier.padding(horizontal = 16.dp)) {
                     Text(it.notes, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+
+            val receipts = it.attachments.filter { a -> a.type == "receipt" }
+            if (receipts.isNotEmpty()) {
+                SectionCard("Receipts", Modifier.padding(horizontal = 16.dp)) {
+                    receipts.forEach { r ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.openAttachment(it.id, r) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Receipt, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Text(r.title.ifBlank { "Receipt" }, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                 }
             }
 

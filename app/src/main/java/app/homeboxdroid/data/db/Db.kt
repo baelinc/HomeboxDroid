@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.homeboxdroid.data.NamedCount
 import kotlinx.coroutines.flow.Flow
 
@@ -31,6 +33,7 @@ data class ItemEntity(
     val manufacturer: String,
     val modelNumber: String,
     val notes: String,
+    val giftFor: String,
     val attachmentsJson: String,
     val hasDetail: Boolean,
 )
@@ -48,6 +51,7 @@ data class PendingEntity(
     val remoteId: String?,
     val draftJson: String,
     val photoPaths: String,
+    val receiptPaths: String = "[]",
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
@@ -152,9 +156,16 @@ interface PendingDao {
     suspend fun clearErrors()
 }
 
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE items ADD COLUMN giftFor TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE pending ADD COLUMN receiptPaths TEXT NOT NULL DEFAULT '[]'")
+    }
+}
+
 @Database(
     entities = [ItemEntity::class, LocationEntity::class, LabelEntity::class, PendingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -167,6 +178,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "homebox.db")
+                .addMigrations(MIGRATION_1_2)
                 .fallbackToDestructiveMigration()
                 .build()
                 .also { instance = it }

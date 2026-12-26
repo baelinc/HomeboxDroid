@@ -28,9 +28,18 @@ class ProductLookup(private val client: HomeboxClient, private val http: OkHttpC
     suspend fun lookup(raw: String): ProductInfo? {
         val code = raw.filter { it.isDigit() }.ifEmpty { raw.trim() }
         if (code.isEmpty()) return null
-        attempt { client.productSearch(code).firstOrNull() }?.let { return it }
-        attempt { upcItemDb(code) }?.let { return it }
-        return attempt { openFoodFacts(code) }
+        // Phone scanners report a US UPC-A (12 digits, e.g. Walmart) as a 13-digit EAN with a leading 0,
+        // and databases differ in which form they index, so try both.
+        val upc12 = if (code.length == 13 && code.startsWith("0")) code.drop(1) else code
+        val ean13 = if (code.length == 12) "0$code" else code
+        val variants = listOf(upc12, ean13).distinct()
+
+        for (v in variants) attempt { client.productSearch(v).firstOrNull() }?.let { return it }
+        attempt { upcItemDb(variants.first()) }?.let { return it }
+        for ((host, label) in OPEN_FACTS) {
+            for (v in listOf(ean13, upc12).distinct()) attempt { openFacts(host, label, v) }?.let { return it }
+        }
+        return null
     }
 
     private suspend fun fetchJson(url: String): JsonObject? = withContext(Dispatchers.IO) {
@@ -59,9 +68,9 @@ class ProductLookup(private val client: HomeboxClient, private val http: OkHttpC
         )
     }
 
-    private suspend fun openFoodFacts(code: String): ProductInfo? {
+    private suspend fun openFacts(host: String, label: String, code: String): ProductInfo? {
         val o = fetchJson(
-            "https://world.openfoodfacts.org/api/v2/product/$code.json" +
+            "https://$host/api/v2/product/$code.json" +
                 "?fields=product_name,brands,generic_name,quantity,image_front_url"
         ) ?: return null
         if (o.int("status") != 1) return null
@@ -74,7 +83,7 @@ class ProductLookup(private val client: HomeboxClient, private val http: OkHttpC
             manufacturer = p.str("brands").orEmpty().substringBefore(",").trim(),
             notes = p.str("quantity")?.takeIf { it.isNotBlank() }?.let { "Package size: $it" }.orEmpty(),
             imageUrl = p.str("image_front_url")?.takeIf { it.startsWith("http") },
-            source = "Open Food Facts",
+            source = label,
         )
     }
 
@@ -91,5 +100,15 @@ class ProductLookup(private val client: HomeboxClient, private val http: OkHttpC
             }
             out
         }
+    }
+
+    companion object {
+        /** Sister projects of Open Food Facts share one API: food, general products, cosmetics, pet food. */
+        private val OPEN_FACTS = listOf(
+            "world.openfoodfacts.org" to "Open Food Facts",
+            "world.openproductsfacts.org" to "Open Products Facts",
+            "world.openbeautyfacts.org" to "Open Beauty Facts",
+            "world.openpetfoodfacts.org" to "Open Pet Food Facts",
+        )
     }
 }

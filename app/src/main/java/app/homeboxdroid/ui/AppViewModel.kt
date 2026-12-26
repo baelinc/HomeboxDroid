@@ -32,7 +32,9 @@ data class EditState(
     val itemId: String? = null,
     val draft: ItemDraft = ItemDraft(),
     val photos: List<Uri> = emptyList(),
+    val receipts: List<Uri> = emptyList(),
     val existingPhotos: List<Attachment> = emptyList(),
+    val existingReceipts: List<Attachment> = emptyList(),
     val saving: Boolean = false,
 )
 
@@ -78,11 +80,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- barcode autofill
     val lookingUp = MutableStateFlow(false)
+    /** The barcode of the last lookup that found nothing, so the form can offer a web search. */
+    val lookupMiss = MutableStateFlow<String?>(null)
+
+    fun dismissLookupMiss() {
+        lookupMiss.value = null
+    }
 
     /** Looks the barcode up online and fills the empty fields of the item being created. */
     fun autofillFromBarcode(code: String) {
         viewModelScope.launch {
             lookingUp.value = true
+            lookupMiss.value = null
             try {
                 val info = app.productLookup.lookup(code)
                 val barcodeNote = "Barcode: ${code.trim()}"
@@ -102,6 +111,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (info == null) {
+                    lookupMiss.value = code.trim()
                     messages.tryEmit("No product info found online for $code — barcode saved in notes")
                 } else {
                     messages.tryEmit("Filled in from ${info.source}")
@@ -299,8 +309,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             manufacturer = item.manufacturer,
                             modelNumber = item.modelNumber,
                             notes = item.notes,
+                            giftFor = item.giftFor,
                         ),
                         existingPhotos = item.attachments.filter { it.type == "photo" },
+                        existingReceipts = item.attachments.filter { it.type == "receipt" },
                     )
                 }
             }
@@ -313,6 +325,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removePhoto(uri: Uri) = edit.update { it.copy(photos = it.photos - uri) }
 
+    fun addReceipts(uris: List<Uri>) = edit.update { it.copy(receipts = it.receipts + uris) }
+
+    fun removeReceipt(uri: Uri) = edit.update { it.copy(receipts = it.receipts - uri) }
+
+    /** Downloads a stored attachment (receipt) and opens it in the phone's viewer. */
+    fun openAttachment(itemId: String, att: Attachment) {
+        viewModelScope.launch {
+            messages.tryEmit("Opening ${att.title.ifBlank { "receipt" }}…")
+            guarded { app.attachmentOpener.open(app.session.current.attachmentUrl(itemId, att.id), att.title) }
+        }
+    }
+
     fun save(onDone: () -> Unit) {
         val s = edit.value
         if (s.draft.name.isBlank() || s.draft.locationId == null) {
@@ -321,7 +345,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             edit.update { it.copy(saving = true) }
-            val ok = guarded { repo.enqueueSave(s.draft.copy(remoteId = s.itemId), s.photos) }
+            val ok = guarded { repo.enqueueSave(s.draft.copy(remoteId = s.itemId), s.photos, s.receipts) }
             edit.update { it.copy(saving = false) }
             if (ok != null) {
                 messages.tryEmit("Saved — syncing with server")

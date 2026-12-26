@@ -31,6 +31,7 @@ fun ItemEntity.toItem() = Item(
     manufacturer = manufacturer,
     modelNumber = modelNumber,
     notes = notes,
+    giftFor = giftFor,
     attachments = runCatching { AppJson.decodeFromString<List<Attachment>>(attachmentsJson) }.getOrDefault(emptyList()),
     hasDetail = hasDetail,
 )
@@ -50,6 +51,7 @@ fun Item.toEntity() = ItemEntity(
     manufacturer = manufacturer,
     modelNumber = modelNumber,
     notes = notes,
+    giftFor = giftFor,
     attachmentsJson = AppJson.encodeToString(attachments),
     hasDetail = hasDetail,
 )
@@ -113,6 +115,7 @@ class Repository(
                     manufacturer = old.manufacturer,
                     modelNumber = old.modelNumber,
                     notes = old.notes,
+                    giftFor = old.giftFor,
                     attachmentsJson = old.attachmentsJson,
                     hasDetail = true,
                 )
@@ -144,8 +147,9 @@ class Repository(
 
     // ------------------------------------------------------------------ writes (queued)
 
-    suspend fun enqueueSave(draft: ItemDraft, photos: List<Uri>) = withContext(Dispatchers.IO) {
+    suspend fun enqueueSave(draft: ItemDraft, photos: List<Uri>, receipts: List<Uri> = emptyList()) = withContext(Dispatchers.IO) {
         val files = photos.map { ImageUtil.importPhoto(ctx, it).absolutePath }
+        val receiptFiles = receipts.map { ImageUtil.importReceipt(ctx, it).absolutePath }
 
         val remoteId = draft.remoteId
         if (remoteId != null) {
@@ -167,6 +171,7 @@ class Repository(
                         manufacturer = draft.manufacturer,
                         modelNumber = draft.modelNumber,
                         notes = draft.notes,
+                        giftFor = draft.giftFor.trim(),
                     )
                 )
             }
@@ -176,6 +181,7 @@ class Repository(
                 remoteId = remoteId,
                 draftJson = AppJson.encodeToString(draft),
                 photoPaths = AppJson.encodeToString(files),
+                receiptPaths = AppJson.encodeToString(receiptFiles),
             )
         )
         SyncWorker.enqueue(ctx)
@@ -189,6 +195,7 @@ class Repository(
     suspend fun discardPending(id: Long) {
         pendingDao.getAll().firstOrNull { it.id == id }?.let { p ->
             runCatching { AppJson.decodeFromString<List<String>>(p.photoPaths).forEach { File(it).delete() } }
+            runCatching { AppJson.decodeFromString<List<String>>(p.receiptPaths).forEach { File(it).delete() } }
         }
         pendingDao.delete(id)
     }
@@ -226,6 +233,15 @@ class Repository(
                         p = p.copy(photoPaths = AppJson.encodeToString(paths))
                         pendingDao.update(p)
                     }
+                }
+                val receipts = AppJson.decodeFromString<List<String>>(p.receiptPaths).toMutableList()
+                for (path in receipts.toList()) {
+                    val f = File(path)
+                    if (f.exists()) client.uploadAttachment(remoteId, f, "receipt", false)
+                    f.delete()
+                    receipts.remove(path)
+                    p = p.copy(receiptPaths = AppJson.encodeToString(receipts))
+                    pendingDao.update(p)
                 }
                 pendingDao.delete(p.id)
                 runCatching { loadDetail(remoteId) }

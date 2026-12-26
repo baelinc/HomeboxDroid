@@ -224,6 +224,19 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
             put("manufacturer", d.manufacturer)
             put("modelNumber", d.modelNumber)
             put("notes", d.notes)
+            // "Gift for" lives in a Homebox custom field; keep every other custom field untouched.
+            val otherFields = cur.arr("fields").orEmpty().filter { (it as? JsonObject)?.str("name") != GIFT_FIELD }
+            val giftField = d.giftFor.trim().takeIf { it.isNotEmpty() }?.let { who ->
+                buildJsonObject {
+                    put("name", GIFT_FIELD)
+                    put("type", "text")
+                    put("textValue", who)
+                    put("numberValue", 0)
+                    put("booleanValue", false)
+                    put("timeValue", "0001-01-01T00:00:00Z")
+                }
+            }
+            put("fields", JsonArray(otherFields + listOfNotNull(giftField)))
             if (flavor == ApiFlavor.LEGACY) {
                 parseRef(cur["parent"])?.let { put("parentId", it.id) }
             }
@@ -236,10 +249,15 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
         execute(send("DELETE", "$itemsPath/$id", null))
     }
 
-    suspend fun uploadPhoto(itemId: String, file: File, primary: Boolean) {
+    suspend fun uploadPhoto(itemId: String, file: File, primary: Boolean) =
+        uploadAttachment(itemId, file, "photo", primary)
+
+    /** type is a Homebox attachment type: "photo", "receipt", "manual", "warranty" or "attachment". */
+    suspend fun uploadAttachment(itemId: String, file: File, type: String, primary: Boolean) {
+        val mime = if (file.extension.equals("pdf", true)) "application/pdf" else "image/jpeg"
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("file", file.name, file.asRequestBody("image/jpeg".toMediaType()))
-            .addFormDataPart("type", "photo")
+            .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+            .addFormDataPart("type", type)
             .addFormDataPart("name", file.name)
             .addFormDataPart("primary", primary.toString())
             .build()

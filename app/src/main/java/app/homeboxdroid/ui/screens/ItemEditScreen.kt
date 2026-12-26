@@ -2,6 +2,7 @@ package app.homeboxdroid.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,7 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
@@ -46,6 +50,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -81,6 +87,7 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
     val labels by vm.labels.collectAsState()
     val session by vm.session.collectAsState()
     val lookingUp by vm.lookingUp.collectAsState()
+    val lookupMiss by vm.lookupMiss.collectAsState()
     val ctx = LocalContext.current
     val d = state.draft
 
@@ -90,15 +97,24 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
         if (qtyText.toIntOrNull() != d.quantity) qtyText = d.quantity.toString()
     }
 
+    var giftOn by rememberSaveable(state.itemId) { mutableStateOf(false) }
+    LaunchedEffect(d.giftFor) { if (d.giftFor.isNotBlank()) giftOn = true }
+
     // Camera capture goes to a cache file exposed through FileProvider.
     var pendingCapture by rememberSaveable { mutableStateOf<String?>(null) }
+    var captureIsReceipt by rememberSaveable { mutableStateOf(false) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = pendingCapture?.let { Uri.parse(it) }
-        if (ok && uri != null) vm.addPhotos(listOf(uri))
+        if (ok && uri != null) {
+            if (captureIsReceipt) vm.addReceipts(listOf(uri)) else vm.addPhotos(listOf(uri))
+        }
         pendingCapture = null
     }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         if (uris.isNotEmpty()) vm.addPhotos(uris)
+    }
+    val pickReceipt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.addReceipts(listOf(uri))
     }
     fun launchCapture() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
@@ -110,6 +126,14 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
     // The manifest declares CAMERA (for the scanner), so the system camera intent needs it granted first.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) launchCapture()
+    }
+    fun requestCapture(forReceipt: Boolean) {
+        captureIsReceipt = forReceipt
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCapture()
+        } else {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
     }
 
     Scaffold(
@@ -145,6 +169,23 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                 if (lookingUp) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text("Looking up product…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                lookupMiss?.let { code ->
+                    SectionCard("No product info found") {
+                        Text(
+                            "Nothing online matched barcode $code (store brands are often missing). The barcode was saved in the notes.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$code")))
+                            }) {
+                                Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
+                                Text("  Search the web")
+                            }
+                            TextButton(onClick = vm::dismissLookupMiss) { Text("Dismiss") }
+                        }
+                    }
                 }
             }
 
@@ -230,6 +271,57 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                 )
             }
 
+            SectionCard("Gift") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CardGiftcard, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("  This item is a gift", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Switch(checked = giftOn, onCheckedChange = { on ->
+                        giftOn = on
+                        if (!on) vm.updateDraft { it.copy(giftFor = "") }
+                    })
+                }
+                if (giftOn) {
+                    OutlinedTextField(
+                        value = d.giftFor, onValueChange = { v -> vm.updateDraft { it.copy(giftFor = v) } },
+                        label = { Text("Gift for (name)") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            SectionCard("Receipt") {
+                if (state.existingReceipts.isNotEmpty()) {
+                    Text(
+                        "${state.existingReceipts.size} receipt${if (state.existingReceipts.size == 1) "" else "s"} already attached",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.receipts.forEach { uri ->
+                    val isPdf = ctx.contentResolver.getType(uri) == "application/pdf"
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Receipt, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            if (isPdf) "  Receipt (PDF)" else "  Receipt (photo)",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        IconButton(onClick = { vm.removeReceipt(uri) }) { Icon(Icons.Filled.Close, "Remove receipt") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { requestCapture(true) }, Modifier.weight(1f)) {
+                        Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
+                        Text("  Photo")
+                    }
+                    OutlinedButton(onClick = { pickReceipt.launch(arrayOf("image/*", "application/pdf")) }, Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Receipt, null, Modifier.size(18.dp))
+                        Text("  Pick file")
+                    }
+                }
+            }
+
             SectionCard("Photos") {
                 if (state.existingPhotos.isNotEmpty() || state.photos.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -268,11 +360,7 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            launchCapture()
-                        } else {
-                            cameraPermission.launch(Manifest.permission.CAMERA)
-                        }
+                        requestCapture(false)
                     }, Modifier.weight(1f)) {
                         Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
                         Text("  Camera")
