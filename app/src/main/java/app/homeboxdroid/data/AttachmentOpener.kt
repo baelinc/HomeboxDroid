@@ -13,8 +13,13 @@ import okhttp3.Request
 /** Downloads an attachment (e.g. a receipt) from the server and opens it in the phone's viewer. */
 class AttachmentOpener(private val ctx: Context, private val http: OkHttpClient) {
     suspend fun open(url: String, title: String) {
+        val file = download(url, title)
+        show(file)
+    }
+
+    suspend fun download(url: String, title: String): File {
         val name = title.ifBlank { "receipt.jpg" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val file = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
             val out = File(dir, name)
             http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
@@ -24,6 +29,9 @@ class AttachmentOpener(private val ctx: Context, private val http: OkHttpClient)
             }
             out
         }
+    }
+
+    private fun show(file: File) {
         val mime = when (file.extension.lowercase()) {
             "pdf" -> "application/pdf"
             "jpg", "jpeg" -> "image/jpeg"

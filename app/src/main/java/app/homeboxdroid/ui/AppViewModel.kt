@@ -86,6 +86,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Set when the receipt was read but no line matched the item's barcode: the user picks the line. */
     val receiptCandidates = MutableStateFlow<ReceiptScan?>(null)
 
+    /** Reads the price from a receipt already stored on the server (downloads it first). */
+    fun readStoredReceipt(att: Attachment) {
+        val itemId = edit.value.itemId ?: return
+        if (att.title.endsWith(".pdf", true)) {
+            messages.tryEmit("PDF receipts can't be read. Attach a photo or screenshot of it instead")
+            return
+        }
+        viewModelScope.launch {
+            receiptBusy.value = true
+            val file = guarded {
+                app.attachmentOpener.download(app.session.current.attachmentUrl(itemId, att.id), att.title.ifBlank { "receipt.jpg" })
+            }
+            receiptBusy.value = false
+            if (file != null) readReceipt(Uri.fromFile(file))
+        }
+    }
+
+    /** Permanently removes a stored receipt from the item on the server. */
+    fun deleteStoredReceipt(att: Attachment) {
+        val itemId = edit.value.itemId ?: return
+        viewModelScope.launch {
+            val ok = guarded { repo.deleteAttachment(itemId, att.id) }
+            if (ok != null) {
+                edit.update { st -> st.copy(existingReceipts = st.existingReceipts.filter { it.id != att.id }) }
+                messages.tryEmit("Receipt deleted")
+            }
+        }
+    }
+
     fun readReceipt(uri: Uri) {
         viewModelScope.launch {
             receiptBusy.value = true

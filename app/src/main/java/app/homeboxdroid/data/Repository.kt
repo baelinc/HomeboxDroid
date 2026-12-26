@@ -142,6 +142,11 @@ class Repository(
     }
 
     /** Fetches full details for one item; falls back to the cached copy when offline. */
+    suspend fun deleteAttachment(itemId: String, attachmentId: String) {
+        withContext(Dispatchers.IO) { client.deleteAttachment(itemId, attachmentId) }
+        runCatching { loadDetail(itemId) }
+    }
+
     suspend fun loadDetail(id: String): Item = withContext(Dispatchers.IO) {
         try {
             val fresh = client.getItem(id).copy(hasDetail = true)

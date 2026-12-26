@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
@@ -62,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -74,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import app.homeboxdroid.data.Attachment
 import app.homeboxdroid.ui.AppViewModel
 import app.homeboxdroid.ui.SectionCard
 import coil.compose.AsyncImage
@@ -345,11 +348,33 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
             }
 
             SectionCard("Receipt") {
-                if (state.existingReceipts.isNotEmpty()) {
-                    Text(
-                        "${state.existingReceipts.size} receipt${if (state.existingReceipts.size == 1) "" else "s"} already attached",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                var confirmDelete by remember { mutableStateOf<Attachment?>(null) }
+                state.existingReceipts.forEach { r ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Receipt, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "  " + r.title.ifBlank { "Saved receipt" },
+                            modifier = Modifier.weight(1f).clickable { state.itemId?.let { id -> vm.openAttachment(id, r) } },
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                        )
+                        if (!r.title.endsWith(".pdf", true)) {
+                            IconButton(onClick = { vm.readStoredReceipt(r) }, enabled = !receiptBusy) {
+                                Icon(Icons.Filled.Search, "Read price from this receipt")
+                            }
+                        }
+                        IconButton(onClick = { confirmDelete = r }) { Icon(Icons.Filled.Delete, "Delete receipt") }
+                    }
+                }
+                confirmDelete?.let { r ->
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = null },
+                        title = { Text("Delete this receipt?") },
+                        text = { Text("It will be removed from the item on the server. This can't be undone.") },
+                        confirmButton = {
+                            TextButton(onClick = { vm.deleteStoredReceipt(r); confirmDelete = null }) { Text("Delete") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
                     )
                 }
                 state.receipts.forEach { uri ->

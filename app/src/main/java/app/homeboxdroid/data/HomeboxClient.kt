@@ -248,6 +248,10 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
         execute(send("PUT", "$itemsPath/$id", jsonBody(body)))
     }
 
+    suspend fun deleteAttachment(itemId: String, attachmentId: String) {
+        execute(send("DELETE", "$itemsPath/$itemId/attachments/$attachmentId", null))
+    }
+
     suspend fun deleteItem(id: String) {
         execute(send("DELETE", "$itemsPath/$id", null))
     }
