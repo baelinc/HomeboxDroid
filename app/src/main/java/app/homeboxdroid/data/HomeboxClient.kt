@@ -226,7 +226,10 @@ class HomeboxClient(private val session: SessionStore, private val http: OkHttpC
             put("notes", d.notes)
             put("purchasePrice", d.purchasePrice.replace(",", ".").toDoubleOrNull() ?: 0.0)
             put("purchaseFrom", d.purchaseFrom.trim())
-            if (d.purchaseDate.isNotBlank()) put("purchaseTime", d.purchaseDate.trim())
+            if (d.purchaseDate.isNotBlank()) {
+                // 0.26+ (entities API) renamed purchaseTime to purchaseDate.
+                put(if (flavor == ApiFlavor.ENTITIES) "purchaseDate" else "purchaseTime", d.purchaseDate.trim())
+            }
             // "Gift for" lives in a Homebox custom field; keep every other custom field untouched.
             val otherFields = cur.arr("fields").orEmpty().filter { (it as? JsonObject)?.str("name") != GIFT_FIELD }
             val giftField = d.giftFor.trim().takeIf { it.isNotEmpty() }?.let { who ->

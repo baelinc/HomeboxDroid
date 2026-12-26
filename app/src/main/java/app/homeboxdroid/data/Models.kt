@@ -155,7 +155,7 @@ fun parseItem(o: JsonObject): Item {
         purchasePrice = o.str("purchasePrice")?.toDoubleOrNull()?.takeIf { it > 0 }
             ?.let { String.format(java.util.Locale.US, "%.2f", it) }.orEmpty(),
         purchaseFrom = o.str("purchaseFrom").orEmpty(),
-        purchaseDate = o.str("purchaseTime")?.take(10)
+        purchaseDate = (o.str("purchaseDate")?.takeIf { it.isNotBlank() } ?: o.str("purchaseTime"))?.take(10)
             ?.takeIf { it.length == 10 && !it.startsWith("0001") }.orEmpty(),
         hasDetail = hasDetail,
     )
