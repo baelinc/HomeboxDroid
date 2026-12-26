@@ -121,6 +121,10 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
     val pickReceipt = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.addReceipts(listOf(uri))
     }
+    // Screenshots and saved pictures live in the gallery, so give them the system photo picker.
+    val pickReceiptImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.addReceipts(listOf(uri))
+    }
     fun launchCapture() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
         val file = File(dir, "capture-${UUID.randomUUID()}.jpg")
@@ -369,12 +373,22 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { requestCapture(true) }, Modifier.weight(1f)) {
                         Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
-                        Text("  Photo")
+                        Text("  Take photo")
                     }
-                    OutlinedButton(onClick = { pickReceipt.launch(arrayOf("image/*", "application/pdf")) }, Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Receipt, null, Modifier.size(18.dp))
-                        Text("  Pick file")
+                    OutlinedButton(
+                        onClick = { pickReceiptImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
+                        Text("  Screenshot")
                     }
+                }
+                OutlinedButton(
+                    onClick = { pickReceipt.launch(arrayOf("image/*", "application/pdf")) },
+                    Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Receipt, null, Modifier.size(18.dp))
+                    Text("  Attach a PDF or other file")
                 }
             }
 
