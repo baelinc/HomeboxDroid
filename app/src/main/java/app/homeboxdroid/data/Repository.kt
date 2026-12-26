@@ -32,6 +32,9 @@ fun ItemEntity.toItem() = Item(
     modelNumber = modelNumber,
     notes = notes,
     giftFor = giftFor,
+    purchasePrice = purchasePrice,
+    purchaseFrom = purchaseFrom,
+    purchaseDate = purchaseDate,
     attachments = runCatching { AppJson.decodeFromString<List<Attachment>>(attachmentsJson) }.getOrDefault(emptyList()),
     hasDetail = hasDetail,
 )
@@ -52,6 +55,9 @@ fun Item.toEntity() = ItemEntity(
     modelNumber = modelNumber,
     notes = notes,
     giftFor = giftFor,
+    purchasePrice = purchasePrice,
+    purchaseFrom = purchaseFrom,
+    purchaseDate = purchaseDate,
     attachmentsJson = AppJson.encodeToString(attachments),
     hasDetail = hasDetail,
 )
@@ -116,6 +122,9 @@ class Repository(
                     modelNumber = old.modelNumber,
                     notes = old.notes,
                     giftFor = old.giftFor,
+                    purchasePrice = old.purchasePrice,
+                    purchaseFrom = old.purchaseFrom,
+                    purchaseDate = old.purchaseDate,
                     attachmentsJson = old.attachmentsJson,
                     hasDetail = true,
                 )
@@ -172,6 +181,9 @@ class Repository(
                         modelNumber = draft.modelNumber,
                         notes = draft.notes,
                         giftFor = draft.giftFor.trim(),
+                        purchasePrice = draft.purchasePrice.trim(),
+                        purchaseFrom = draft.purchaseFrom.trim(),
+                        purchaseDate = draft.purchaseDate.trim(),
                     )
                 )
             }

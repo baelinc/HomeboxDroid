@@ -4,6 +4,7 @@ import android.app.Application
 import app.homeboxdroid.data.AttachmentOpener
 import app.homeboxdroid.data.HomeboxClient
 import app.homeboxdroid.data.ProductLookup
+import app.homeboxdroid.data.ReceiptScanner
 import app.homeboxdroid.data.Repository
 import app.homeboxdroid.data.SessionStore
 import app.homeboxdroid.data.Updater
@@ -29,6 +30,8 @@ class HomeboxApp : Application(), ImageLoaderFactory {
     lateinit var productLookup: ProductLookup
         private set
     lateinit var attachmentOpener: AttachmentOpener
+        private set
+    lateinit var receiptScanner: ReceiptScanner
         private set
 
     override fun onCreate() {
@@ -58,6 +61,7 @@ class HomeboxApp : Application(), ImageLoaderFactory {
         updater = Updater(this, http)
         productLookup = ProductLookup(client, http)
         attachmentOpener = AttachmentOpener(this, http)
+        receiptScanner = ReceiptScanner(this)
     }
 
     /** Coil loads item photos through the same authenticated client. */

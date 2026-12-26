@@ -46,6 +46,9 @@ data class Item(
     val notes: String = "",
     val attachments: List<Attachment> = emptyList(),
     val giftFor: String = "",
+    val purchasePrice: String = "",
+    val purchaseFrom: String = "",
+    val purchaseDate: String = "",
     val hasDetail: Boolean = false,
     val pending: Boolean = false,
 )
@@ -67,6 +70,9 @@ data class ItemDraft(
     val modelNumber: String = "",
     val notes: String = "",
     val giftFor: String = "",
+    val purchasePrice: String = "",
+    val purchaseFrom: String = "",
+    val purchaseDate: String = "",
 )
 
 /** Product details found for a scanned UPC/EAN, used to pre-fill a new item. */
@@ -146,6 +152,11 @@ fun parseItem(o: JsonObject): Item {
         attachments = attachments,
         giftFor = o.arr("fields").orEmpty().mapNotNull { it as? JsonObject }
             .firstOrNull { it.str("name") == GIFT_FIELD }?.str("textValue").orEmpty(),
+        purchasePrice = o.str("purchasePrice")?.toDoubleOrNull()?.takeIf { it > 0 }
+            ?.let { String.format(java.util.Locale.US, "%.2f", it) }.orEmpty(),
+        purchaseFrom = o.str("purchaseFrom").orEmpty(),
+        purchaseDate = o.str("purchaseTime")?.take(10)
+            ?.takeIf { it.length == 10 && !it.startsWith("0001") }.orEmpty(),
         hasDetail = hasDetail,
     )
 }

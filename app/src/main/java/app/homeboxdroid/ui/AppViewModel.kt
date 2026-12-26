@@ -10,6 +10,9 @@ import app.homeboxdroid.data.Attachment
 import app.homeboxdroid.data.Item
 import app.homeboxdroid.data.ItemDraft
 import app.homeboxdroid.data.NamedCount
+import app.homeboxdroid.data.ReceiptRow
+import app.homeboxdroid.data.ReceiptScan
+import app.homeboxdroid.data.ReceiptScanner
 import app.homeboxdroid.data.ScanResult
 import app.homeboxdroid.data.SyncWorker
 import app.homeboxdroid.data.UnauthorizedException
@@ -77,6 +80,56 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- edit
     val edit = MutableStateFlow(EditState())
+
+    // ---- price from receipt photo
+    val receiptBusy = MutableStateFlow(false)
+    /** Set when the receipt was read but no line matched the item's barcode: the user picks the line. */
+    val receiptCandidates = MutableStateFlow<ReceiptScan?>(null)
+
+    fun readReceipt(uri: Uri) {
+        viewModelScope.launch {
+            receiptBusy.value = true
+            try {
+                val scan = guarded { app.receiptScanner.scan(uri) } ?: return@launch
+                val barcode = Regex("""Barcode: (\d+)""").find(edit.value.draft.notes)?.groupValues?.get(1)
+                val match = barcode?.let { ReceiptScanner.findByBarcode(scan, it) }
+                when {
+                    match != null -> {
+                        applyReceiptRow(scan, match)
+                        messages.tryEmit("Matched barcode on the receipt: $${match.price}")
+                    }
+                    scan.rows.any { it.price != null } -> {
+                        receiptCandidates.value = scan
+                        messages.tryEmit(
+                            if (barcode == null) "No barcode saved for this item — pick its line on the receipt"
+                            else "Barcode not found on the receipt — pick the line for this item"
+                        )
+                    }
+                    else -> messages.tryEmit("Couldn't read any prices. Try a flat, well-lit photo of the receipt")
+                }
+            } finally {
+                receiptBusy.value = false
+            }
+        }
+    }
+
+    fun applyReceiptRow(scan: ReceiptScan, row: ReceiptRow) {
+        edit.update { s ->
+            val d = s.draft
+            s.copy(
+                draft = d.copy(
+                    purchasePrice = row.price.orEmpty(),
+                    purchaseFrom = d.purchaseFrom.ifBlank { scan.store },
+                    purchaseDate = d.purchaseDate.ifBlank { scan.date },
+                )
+            )
+        }
+        receiptCandidates.value = null
+    }
+
+    fun dismissReceiptCandidates() {
+        receiptCandidates.value = null
+    }
 
     // ---- barcode autofill
     val lookingUp = MutableStateFlow(false)
@@ -310,6 +363,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             modelNumber = item.modelNumber,
                             notes = item.notes,
                             giftFor = item.giftFor,
+                            purchasePrice = item.purchasePrice,
+                            purchaseFrom = item.purchaseFrom,
+                            purchaseDate = item.purchaseDate,
                         ),
                         existingPhotos = item.attachments.filter { it.type == "photo" },
                         existingReceipts = item.attachments.filter { it.type == "receipt" },

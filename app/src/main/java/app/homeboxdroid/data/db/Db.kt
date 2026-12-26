@@ -34,6 +34,9 @@ data class ItemEntity(
     val modelNumber: String,
     val notes: String,
     val giftFor: String,
+    val purchasePrice: String,
+    val purchaseFrom: String,
+    val purchaseDate: String,
     val attachmentsJson: String,
     val hasDetail: Boolean,
 )
@@ -163,9 +166,17 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE items ADD COLUMN purchasePrice TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE items ADD COLUMN purchaseFrom TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE items ADD COLUMN purchaseDate TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [ItemEntity::class, LocationEntity::class, LabelEntity::class, PendingEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -178,7 +189,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "homebox.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build()
                 .also { instance = it }

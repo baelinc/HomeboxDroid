@@ -169,6 +169,9 @@ fun ItemDetailScreen(vm: AppViewModel, itemId: String, onBack: () -> Unit, onEdi
                 "Serial number" to it.serialNumber,
                 "Manufacturer" to it.manufacturer,
                 "Model number" to it.modelNumber,
+                "Price paid" to (if (it.purchasePrice.isBlank()) "" else "$" + it.purchasePrice),
+                "Bought from" to it.purchaseFrom,
+                "Purchase date" to it.purchaseDate,
             ).filter { (_, v) -> v.isNotBlank() }
             if (facts.isNotEmpty()) {
                 SectionCard("Details", Modifier.padding(horizontal = 16.dp)) {

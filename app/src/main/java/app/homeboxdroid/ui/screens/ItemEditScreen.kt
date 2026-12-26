@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +91,8 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
     val session by vm.session.collectAsState()
     val lookingUp by vm.lookingUp.collectAsState()
     val lookupMiss by vm.lookupMiss.collectAsState()
+    val receiptBusy by vm.receiptBusy.collectAsState()
+    val receiptScan by vm.receiptCandidates.collectAsState()
     val ctx = LocalContext.current
     val d = state.draft
 
@@ -161,6 +166,32 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
             Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            receiptScan?.let { scan ->
+                AlertDialog(
+                    onDismissRequest = vm::dismissReceiptCandidates,
+                    title = { Text("Which line is this item?") },
+                    text = {
+                        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                            scan.rows.filter { it.price != null }.forEach { row ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { vm.applyReceiptRow(scan, row) }.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        row.text.replace(Regex("""\d{8,14}"""), "").replace(Regex("""\s+"""), " ").trim(),
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text("$" + row.price, style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = { TextButton(onClick = vm::dismissReceiptCandidates) { Text("Cancel") } },
+                )
+            }
+
             if (state.itemId == null) {
                 FilledTonalButton(onClick = onScanProduct, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(18.dp))
@@ -271,6 +302,25 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                 )
             }
 
+            SectionCard("Purchase") {
+                OutlinedTextField(
+                    value = d.purchasePrice, onValueChange = { v -> vm.updateDraft { it.copy(purchasePrice = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(10)) } },
+                    label = { Text("Price paid") }, singleLine = true, shape = FieldShape,
+                    prefix = { Text("$") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = d.purchaseFrom, onValueChange = { v -> vm.updateDraft { it.copy(purchaseFrom = v) } },
+                    label = { Text("Bought from") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = d.purchaseDate, onValueChange = { v -> vm.updateDraft { it.copy(purchaseDate = v.take(10)) } },
+                    label = { Text("Purchase date") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true,
+                    shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             SectionCard("Gift") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,6 +358,12 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         IconButton(onClick = { vm.removeReceipt(uri) }) { Icon(Icons.Filled.Close, "Remove receipt") }
+                    }
+                }
+                state.receipts.lastOrNull { ctx.contentResolver.getType(it) != "application/pdf" }?.let { photo ->
+                    FilledTonalButton(onClick = { vm.readReceipt(photo) }, enabled = !receiptBusy, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
+                        Text(if (receiptBusy) "  Reading receipt…" else "  Read price from this receipt")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
