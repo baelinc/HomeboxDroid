@@ -14,6 +14,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -145,6 +146,17 @@ class Repository(
     suspend fun deleteAttachment(itemId: String, attachmentId: String) {
         withContext(Dispatchers.IO) { client.deleteAttachment(itemId, attachmentId) }
         runCatching { loadDetail(itemId) }
+    }
+
+    /** Fetches full records (custom fields, price) so the Gifts view can see "Gift for". Network errors stop it. */
+    suspend fun loadDetails(force: Boolean, onProgress: (done: Int, total: Int) -> Unit) {
+        val all = items.observe("", null, null).first()
+        val todo = all.filter { force || !it.hasDetail }
+        todo.forEachIndexed { i, e ->
+            onProgress(i, todo.size)
+            loadDetail(e.id)
+        }
+        onProgress(todo.size, todo.size)
     }
 
     suspend fun loadDetail(id: String): Item = withContext(Dispatchers.IO) {

@@ -80,6 +80,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val loginBusy = MutableStateFlow(false)
     val loginError = MutableStateFlow<String?>(null)
 
+    // ---- gifts
+    val allItems: StateFlow<List<Item>> = repo.observeItems("", null, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** null when idle, else (done, total). */
+    val giftsProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+
+    fun syncGifts(force: Boolean) {
+        if (giftsProgress.value != null) return
+        viewModelScope.launch {
+            giftsProgress.value = 0 to 0
+            val ok = guarded { repo.loadDetails(force) { d, t -> giftsProgress.value = d to t } }
+            giftsProgress.value = null
+            if (ok != null) messages.tryEmit("Gift info is up to date")
+        }
+    }
+
     // ---- edit
     val edit = MutableStateFlow(EditState())
 

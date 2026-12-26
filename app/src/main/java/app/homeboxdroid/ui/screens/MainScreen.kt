@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Place
@@ -50,6 +54,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,6 +70,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,6 +106,7 @@ fun MainScreen(
         TabSpec("Items", Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
         TabSpec("Locations", Icons.Filled.Place, Icons.Outlined.Place),
         TabSpec("Labels", Icons.Filled.Label, Icons.Outlined.Label),
+        TabSpec("Gifts", Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
         TabSpec("Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
     )
     Scaffold(
@@ -146,6 +153,7 @@ fun MainScreen(
                 vm.showLabel(id)
                 tab = 0
             }
+            3 -> GiftsTab(vm, pad, onOpenItem)
             else -> SettingsTab(vm, pad)
         }
     }
@@ -402,6 +410,81 @@ private fun SettingsTab(vm: AppViewModel, pad: PaddingValues) {
         Button(onClick = { vm.logout() }, Modifier.fillMaxWidth()) {
             Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(18.dp))
             Text("  Sign out")
+        }
+    }
+}
+
+
+@Composable
+private fun GiftsTab(vm: AppViewModel, pad: PaddingValues, onOpenItem: (String) -> Unit) {
+    val all by vm.allItems.collectAsState()
+    val progress by vm.giftsProgress.collectAsState()
+    val unchecked = all.count { !it.hasDetail && !it.pending }
+    // recipient -> (item, that person's share of the price)
+    val groups = remember(all) {
+        val map = sortedMapOf<String, MutableList<Pair<Item, Double>>>(String.CASE_INSENSITIVE_ORDER)
+        all.forEach { item ->
+            val names = item.giftFor.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val price = item.purchasePrice.replace(',', '.').toDoubleOrNull() ?: 0.0
+            names.forEach { n -> map.getOrPut(n) { mutableListOf() }.add(item to price / names.size) }
+        }
+        map
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().padding(pad),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("Gifts", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        }
+        item {
+            SectionCard("Gift info") {
+                val p = progress
+                if (p != null) {
+                    Text("Checking items… ${p.first} of ${p.second}", style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(
+                        progress = { if (p.second == 0) 0f else p.first / p.second.toFloat() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        if (unchecked > 0) "$unchecked item${if (unchecked == 1) " hasn't" else "s haven't"} been checked for gift info yet."
+                        else "All items have been checked.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { vm.syncGifts(false) }, enabled = unchecked > 0) { Text("Check new items") }
+                        OutlinedButton(onClick = { vm.syncGifts(true) }) { Text("Re-check all") }
+                    }
+                }
+            }
+        }
+        if (groups.isEmpty()) {
+            item {
+                EmptyState(
+                    Icons.Outlined.CardGiftcard, "No gifts yet",
+                    "Turn on Gift when editing an item and enter who it's for. Tap Check new items to scan the rest of your inventory.",
+                    Modifier.height(260.dp),
+                )
+            }
+        }
+        groups.forEach { (person, rows) ->
+            item(key = "g-$person") {
+                val total = rows.sumOf { it.second }
+                SectionCard("$person · ${rows.size} gift${if (rows.size == 1) "" else "s"}" +
+                    if (total > 0) " · $" + String.format(java.util.Locale.US, "%.2f", total) else "") {
+                    rows.forEach { (item, share) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenItem(item.id) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(item.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            if (share > 0) Text("$" + String.format(java.util.Locale.US, "%.2f", share), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
         }
     }
 }
