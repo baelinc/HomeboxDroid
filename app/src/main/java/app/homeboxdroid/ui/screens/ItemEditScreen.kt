@@ -241,7 +241,7 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                         value = qtyText,
                         onValueChange = { v ->
                             qtyText = v.filter { it.isDigit() }.take(6)
-                            qtyText.toIntOrNull()?.let { n -> vm.updateDraft { it.copy(quantity = n) } }
+                            qtyText.toIntOrNull()?.let { n -> vm.setQuantity(n) }
                         },
                         label = { Text("Qty") }, singleLine = true, shape = FieldShape,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -311,8 +311,8 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
 
             SectionCard("Purchase") {
                 OutlinedTextField(
-                    value = d.purchasePrice, onValueChange = { v -> vm.updateDraft { it.copy(purchasePrice = v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(10)) } },
-                    label = { Text("Price paid") }, singleLine = true, shape = FieldShape,
+                    value = d.purchasePrice, onValueChange = { v -> vm.setPrice(v.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(10)) },
+                    label = { Text(if (d.quantity > 1) "Total price paid" else "Price paid") }, singleLine = true, shape = FieldShape,
                     prefix = { Text("$") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -340,10 +340,19 @@ fun ItemEditScreen(vm: AppViewModel, onBack: () -> Unit, onScanSerial: () -> Uni
                     })
                 }
                 if (giftOn) {
-                    OutlinedTextField(
-                        value = d.giftFor, onValueChange = { v -> vm.updateDraft { it.copy(giftFor = v) } },
-                        label = { Text("Gift for (name)") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
-                    )
+                    val count = d.quantity.coerceIn(1, 20)
+                    val names = d.giftFor.split(",").map { it.trim() }.let { l -> List(count) { i -> l.getOrElse(i) { "" } } }
+                    names.forEachIndexed { i, name ->
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { v ->
+                                val next = names.toMutableList().also { it[i] = v.replace(",", "") }
+                                vm.updateDraft { it.copy(giftFor = next.joinToString(", ").trimEnd(',', ' ')) }
+                            },
+                            label = { Text(if (count == 1) "Gift for (name)" else "Gift ${i + 1} of $count for (name)") },
+                            singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 

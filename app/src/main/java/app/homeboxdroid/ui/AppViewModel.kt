@@ -39,6 +39,8 @@ data class EditState(
     val existingPhotos: List<Attachment> = emptyList(),
     val existingReceipts: List<Attachment> = emptyList(),
     val saving: Boolean = false,
+    /** Price of ONE unit as read from a receipt; the draft price is this times the quantity. */
+    val unitPrice: String = "",
 )
 
 sealed interface UpdateState {
@@ -142,12 +144,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun total(unit: String, qty: Int): String {
+        val v = unit.replace(',', '.').toDoubleOrNull() ?: return unit
+        return String.format(java.util.Locale.US, "%.2f", v * qty.coerceAtLeast(1))
+    }
+
+    /** Typing a price by hand stops quantity changes from rescaling it. */
+    fun setPrice(v: String) = edit.update { it.copy(unitPrice = "", draft = it.draft.copy(purchasePrice = v)) }
+
+    /** Changing the quantity rescales a price that was read from a receipt. */
+    fun setQuantity(n: Int) {
+        edit.update { s ->
+            val d = s.draft.copy(quantity = n)
+            s.copy(draft = if (s.unitPrice.isNotBlank()) d.copy(purchasePrice = total(s.unitPrice, n)) else d)
+        }
+    }
+
     fun applyReceiptRow(scan: ReceiptScan, row: ReceiptRow) {
         edit.update { s ->
             val d = s.draft
             s.copy(
+                unitPrice = row.price.orEmpty(),
                 draft = d.copy(
-                    purchasePrice = row.price.orEmpty(),
+                    purchasePrice = total(row.price.orEmpty(), d.quantity),
                     purchaseFrom = d.purchaseFrom.ifBlank { scan.store },
                     purchaseDate = d.purchaseDate.ifBlank { scan.date },
                 )
